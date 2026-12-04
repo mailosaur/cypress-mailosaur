@@ -13,7 +13,10 @@ export function pollDelay(
 ): number {
   const delays = (header || '').split(',').map(entry => {
     const value = entry.trim();
-    return /^\d+$/.test(value) ? Number.parseInt(value, 10) : DEFAULT_DELAY;
+    const delay = Number(value);
+    return /^[0-9]+$/.test(value) && Number.isSafeInteger(delay)
+      ? delay
+      : DEFAULT_DELAY;
   });
 
   return delays[Math.min(pollCount, delays.length - 1)];

@@ -52,12 +52,6 @@ const expectNoResult = (result: unknown) => {
   throw new Error(`Expected a timeout error, got ${JSON.stringify(result)}`);
 };
 
-// Finishes both search and preview, so a runaway loop ends inside its test.
-const runaway: FakeResponse = {
-  status: 200,
-  body: { items: [{ id: 'runaway' }] },
-};
-
 describe('Mailosaur polling', () => {
   let now: number;
   let waits: number[];
@@ -68,11 +62,20 @@ describe('Mailosaur polling', () => {
       .callThrough()
       .withArgs('http:request')
       .callsFake(() => {
-        const response =
-          requests < MAX_REQUESTS
-            ? responses[Math.min(requests, responses.length - 1)]
-            : runaway;
         requests += 1;
+
+        if (requests > MAX_REQUESTS) {
+          // Thrown outside the polling chain so that Cypress fails the test at
+          // once; the promise never settles, so the loop stops here.
+          setTimeout(() => {
+            throw new Error(
+              `The fake API received more than ${MAX_REQUESTS} requests`
+            );
+          });
+          return new Cypress.Promise(() => undefined);
+        }
+
+        const response = responses[Math.min(requests, responses.length) - 1];
 
         return Cypress.Promise.resolve({
           isOkStatusCode: true,
@@ -168,11 +171,14 @@ describe('Mailosaur polling', () => {
     });
 
     it('search treats a delay that is not a number as 1000 ms', () => {
-      fakeApi([...repeat(empty('abc,,1500'), 3), match('abc,,1500')]);
+      fakeApi([
+        ...repeat(empty('abc,,+500,-500,1500'), 5),
+        match('abc,,+500,-500,1500'),
+      ]);
 
       search().then(result => {
-        expect(waits).to.deep.equal([1000, 1000, 1500]);
-        expect(requests).to.equal(4);
+        expect(waits).to.deep.equal([1000, 1000, 1000, 1000, 1500]);
+        expect(requests).to.equal(6);
         expect(result).to.deep.equal(matchBody);
       });
     });
@@ -184,6 +190,26 @@ describe('Mailosaur polling', () => {
         expect(waits).to.deep.equal([1000, 2000, 3000]);
         expect(requests).to.equal(4);
         expect(result).to.deep.equal(emptyBody);
+      });
+    });
+
+    it('search measures elapsed time in milliseconds', () => {
+      fakeApi([empty('700,1500')]);
+
+      search(2000, false).then(result => {
+        expect(waits).to.deep.equal([700]);
+        expect(requests).to.equal(2);
+        expect(result).to.deep.equal(emptyBody);
+      });
+    });
+
+    it('search reads the delay from the latest response', () => {
+      fakeApi([empty('500'), empty('1500'), match()]);
+
+      search().then(result => {
+        expect(waits).to.deep.equal([500, 1500]);
+        expect(requests).to.equal(3);
+        expect(result).to.deep.equal(matchBody);
       });
     });
   });
@@ -235,11 +261,14 @@ describe('Mailosaur polling', () => {
     });
 
     it('preview treats a delay that is not a number as 1000 ms', () => {
-      fakeApi([...repeat(pending('abc,,1500'), 3), ready('abc,,1500')]);
+      fakeApi([
+        ...repeat(pending('abc,,+500,-500,1500'), 5),
+        ready('abc,,+500,-500,1500'),
+      ]);
 
       download().then(file => {
-        expect(waits).to.deep.equal([1000, 1000, 1500]);
-        expect(requests).to.equal(4);
+        expect(waits).to.deep.equal([1000, 1000, 1000, 1000, 1500]);
+        expect(requests).to.equal(6);
         expect(file).to.equal(imageBytes);
       });
     });
@@ -254,6 +283,28 @@ describe('Mailosaur polling', () => {
       });
 
       download().then(expectNoResult);
+    });
+
+    it('preview measures elapsed time in milliseconds', () => {
+      fakeApi([pending('60700,59500')]);
+
+      cy.on('fail', error => {
+        expect(waits).to.deep.equal([60700]);
+        expect(requests).to.equal(2);
+        expect(error.message).to.equal(PREVIEW_TIMEOUT_MESSAGE);
+      });
+
+      download().then(expectNoResult);
+    });
+
+    it('preview reads the delay from the latest response', () => {
+      fakeApi([pending('500'), pending('1500'), ready()]);
+
+      download().then(file => {
+        expect(waits).to.deep.equal([500, 1500]);
+        expect(requests).to.equal(3);
+        expect(file).to.equal(imageBytes);
+      });
     });
   });
 });
