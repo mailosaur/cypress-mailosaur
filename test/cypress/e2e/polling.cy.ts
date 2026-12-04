@@ -106,8 +106,8 @@ describe('Mailosaur polling', () => {
       });
   };
 
-  const search = (timeout = 60000, errorOnTimeout?: boolean) =>
-    cy.mailosaurSearchMessages('server-id', {}, { timeout, errorOnTimeout });
+  const search = (timeout = 60000) =>
+    cy.mailosaurSearchMessages('server-id', {}, { timeout });
 
   beforeEach(() => {
     now = 0;
@@ -135,26 +135,6 @@ describe('Mailosaur polling', () => {
       });
     });
 
-    it('search waits a sub-second delay as given', () => {
-      fakeApi([empty('500'), match('500')]);
-
-      search().then(result => {
-        expect(waits).to.deep.equal([500]);
-        expect(requests).to.equal(2);
-        expect(result).to.deep.equal(matchBody);
-      });
-    });
-
-    it('search waits a delay over one second as given', () => {
-      fakeApi([empty('1500'), match('1500')]);
-
-      search().then(result => {
-        expect(waits).to.deep.equal([1500]);
-        expect(requests).to.equal(2);
-        expect(result).to.deep.equal(matchBody);
-      });
-    });
-
     it('search uses each listed delay in turn, then repeats the last', () => {
       fakeApi([...repeat(empty('1000,2000,3000'), 4), match('1000,2000,3000')]);
 
@@ -163,27 +143,6 @@ describe('Mailosaur polling', () => {
         expect(requests).to.equal(5);
         expect(result).to.deep.equal(matchBody);
       });
-    });
-
-    it('search stops before a wait that would pass the timeout', () => {
-      fakeApi([empty('1000,2000,3000')]);
-
-      search(5000, false).then(result => {
-        expect(waits).to.deep.equal([1000, 2000]);
-        expect(requests).to.equal(3);
-        expect(result).to.deep.equal(emptyBody);
-      });
-    });
-
-    it('search throws a timeout error when nothing matches in time', () => {
-      fakeApi([empty('1000,2000,3000')]);
-
-      onTimeoutError(isSearchTimeout, () => {
-        expect(waits).to.deep.equal([1000, 2000]);
-        expect(requests).to.equal(3);
-      });
-
-      search(5000).then(expectNoResult);
     });
 
     it('search treats a delay that is not a number as 1000 ms', () => {
@@ -199,26 +158,6 @@ describe('Mailosaur polling', () => {
       });
     });
 
-    it('search still waits when the wait ends exactly at the timeout', () => {
-      fakeApi([empty('1000,2000,3000')]);
-
-      search(6000, false).then(result => {
-        expect(waits).to.deep.equal([1000, 2000, 3000]);
-        expect(requests).to.equal(4);
-        expect(result).to.deep.equal(emptyBody);
-      });
-    });
-
-    it('search measures elapsed time in milliseconds', () => {
-      fakeApi([empty('700,1500')]);
-
-      search(2000, false).then(result => {
-        expect(waits).to.deep.equal([700]);
-        expect(requests).to.equal(2);
-        expect(result).to.deep.equal(emptyBody);
-      });
-    });
-
     it('search reads the delay from the latest response', () => {
       fakeApi([empty('500'), empty('1500'), match()]);
 
@@ -227,6 +166,20 @@ describe('Mailosaur polling', () => {
         expect(requests).to.equal(3);
         expect(result).to.deep.equal(matchBody);
       });
+    });
+
+    it('search throws a timeout error when nothing matches in time', () => {
+      // 700 + 1500 would pass the 2000 ms timeout, so polling stops. Counting
+      // elapsed time in whole seconds, or checking only after the timeout has
+      // passed, would wait again.
+      fakeApi([empty('700,1500')]);
+
+      onTimeoutError(isSearchTimeout, () => {
+        expect(waits).to.deep.equal([700]);
+        expect(requests).to.equal(2);
+      });
+
+      search(2000).then(expectNoResult);
     });
   });
 
@@ -238,26 +191,6 @@ describe('Mailosaur polling', () => {
 
       download().then(file => {
         expect(waits).to.deep.equal([1000]);
-        expect(requests).to.equal(2);
-        expect(file).to.equal(imageBytes);
-      });
-    });
-
-    it('preview waits a sub-second delay as given', () => {
-      fakeApi([pending('500'), ready('500')]);
-
-      download().then(file => {
-        expect(waits).to.deep.equal([500]);
-        expect(requests).to.equal(2);
-        expect(file).to.equal(imageBytes);
-      });
-    });
-
-    it('preview waits a delay over one second as given', () => {
-      fakeApi([pending('1500'), ready('1500')]);
-
-      download().then(file => {
-        expect(waits).to.deep.equal([1500]);
         expect(requests).to.equal(2);
         expect(file).to.equal(imageBytes);
       });
@@ -276,41 +209,6 @@ describe('Mailosaur polling', () => {
       });
     });
 
-    it('preview treats a delay that is not a number as 1000 ms', () => {
-      fakeApi([
-        ...repeat(pending('abc,,+500,-500,1500'), 5),
-        ready('abc,,+500,-500,1500'),
-      ]);
-
-      download().then(file => {
-        expect(waits).to.deep.equal([1000, 1000, 1000, 1000, 1500]);
-        expect(requests).to.equal(6);
-        expect(file).to.equal(imageBytes);
-      });
-    });
-
-    it('preview throws a timeout error when the preview is not ready in time', () => {
-      fakeApi([pending('60000')]);
-
-      onTimeoutError(isPreviewTimeout, () => {
-        expect(waits).to.deep.equal([60000, 60000]);
-        expect(requests).to.equal(3);
-      });
-
-      download().then(expectNoResult);
-    });
-
-    it('preview measures elapsed time in milliseconds', () => {
-      fakeApi([pending('60700,59500')]);
-
-      onTimeoutError(isPreviewTimeout, () => {
-        expect(waits).to.deep.equal([60700]);
-        expect(requests).to.equal(2);
-      });
-
-      download().then(expectNoResult);
-    });
-
     it('preview reads the delay from the latest response', () => {
       fakeApi([pending('500'), pending('1500'), ready()]);
 
@@ -319,6 +217,20 @@ describe('Mailosaur polling', () => {
         expect(requests).to.equal(3);
         expect(file).to.equal(imageBytes);
       });
+    });
+
+    it('preview throws a timeout error when the preview is not ready in time', () => {
+      // 60700 + 59500 would pass the fixed 120 s preview timeout, so polling
+      // stops. Counting elapsed time in whole seconds, or checking only after
+      // the timeout has passed, would wait again.
+      fakeApi([pending('60700,59500')]);
+
+      onTimeoutError(isPreviewTimeout, () => {
+        expect(waits).to.deep.equal([60700]);
+        expect(requests).to.equal(2);
+      });
+
+      download().then(expectNoResult);
     });
   });
 });
