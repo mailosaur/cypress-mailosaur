@@ -15,10 +15,13 @@ type CyWithSetApiKey = typeof cy & {
 };
 
 const MAX_REQUESTS = 20;
-const SEARCH_TIMEOUT_MESSAGE = /^No matching messages found in time/;
-const PREVIEW_TIMEOUT_MESSAGE =
+
+const isSearchTimeout = (message: string) =>
+  message.startsWith('No matching messages found in time');
+const isPreviewTimeout = (message: string) =>
+  message ===
   'An email preview was not generated in time. The email client may not be available, ' +
-  'or the preview ID [preview-id] may be incorrect.';
+    'or the preview ID [preview-id] may be incorrect.';
 
 const matchBody = { items: [{ id: 'message-id', subject: 'Match' }] };
 const emptyBody = { items: [] };
@@ -47,9 +50,23 @@ const ready = (delay?: string): FakeResponse => ({
 const repeat = (response: FakeResponse, count: number): FakeResponse[] =>
   Array.from({ length: count }, () => response);
 
-// Sends a command that should have failed to the test's fail handler.
+// Fails a timeout test whose command returned a result instead.
 const expectNoResult = (result: unknown) => {
   throw new Error(`Expected a timeout error, got ${JSON.stringify(result)}`);
+};
+
+// Rethrows any other error, such as the request cap's, so the test reports it
+// rather than a mismatch in the assertions.
+const onTimeoutError = (
+  isTimeout: (message: string) => boolean,
+  assertions: () => void
+) => {
+  cy.on('fail', error => {
+    if (!isTimeout(error.message)) {
+      throw error;
+    }
+    assertions();
+  });
 };
 
 describe('Mailosaur polling', () => {
@@ -161,10 +178,9 @@ describe('Mailosaur polling', () => {
     it('search throws a timeout error when nothing matches in time', () => {
       fakeApi([empty('1000,2000,3000')]);
 
-      cy.on('fail', error => {
+      onTimeoutError(isSearchTimeout, () => {
         expect(waits).to.deep.equal([1000, 2000]);
         expect(requests).to.equal(3);
-        expect(error.message).to.match(SEARCH_TIMEOUT_MESSAGE);
       });
 
       search(5000).then(expectNoResult);
@@ -276,10 +292,9 @@ describe('Mailosaur polling', () => {
     it('preview throws a timeout error when the preview is not ready in time', () => {
       fakeApi([pending('60000')]);
 
-      cy.on('fail', error => {
+      onTimeoutError(isPreviewTimeout, () => {
         expect(waits).to.deep.equal([60000, 60000]);
         expect(requests).to.equal(3);
-        expect(error.message).to.equal(PREVIEW_TIMEOUT_MESSAGE);
       });
 
       download().then(expectNoResult);
@@ -288,10 +303,9 @@ describe('Mailosaur polling', () => {
     it('preview measures elapsed time in milliseconds', () => {
       fakeApi([pending('60700,59500')]);
 
-      cy.on('fail', error => {
+      onTimeoutError(isPreviewTimeout, () => {
         expect(waits).to.deep.equal([60700]);
         expect(requests).to.equal(2);
-        expect(error.message).to.equal(PREVIEW_TIMEOUT_MESSAGE);
       });
 
       download().then(expectNoResult);
