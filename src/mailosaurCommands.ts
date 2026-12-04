@@ -1,5 +1,6 @@
 /* eslint-disable class-methods-use-this */
 
+import { pollDelay, timer } from './poll';
 import Request from './request';
 
 /**
@@ -1138,7 +1139,7 @@ class MailosaurCommands {
   ) {
     return this.init().then((req: Request) => {
       let pollCount = 0;
-      const startTime = Date.now();
+      const startTime = timer.now();
 
       const qs = {
         server: serverId,
@@ -1178,19 +1179,14 @@ class MailosaurCommands {
                 const { body, headers } = result;
 
                 if (options.timeout && !body.items?.length) {
-                  const delayPattern = (headers['x-ms-delay'] || '1000')
-                    .split(',')
-                    .map((x: string) => parseInt(x, 10));
-
-                  const delay =
-                    pollCount >= delayPattern.length
-                      ? delayPattern[delayPattern.length - 1]
-                      : delayPattern[pollCount];
-
+                  const delay = pollDelay(headers['x-ms-delay'], pollCount);
                   pollCount += 1;
 
                   // Stop if timeout will be exceeded
-                  if (Date.now() - startTime + delay > (options.timeout || 0)) {
+                  if (
+                    timer.now() - startTime + delay >
+                    (options.timeout || 0)
+                  ) {
                     return options.errorOnTimeout === false
                       ? resolve(body)
                       : reject(
@@ -1202,7 +1198,7 @@ class MailosaurCommands {
                         );
                   }
 
-                  return setTimeout(fn(resolve, reject), delay);
+                  return timer.sleep(delay, fn(resolve, reject));
                 }
 
                 return resolve(body);
@@ -1439,7 +1435,7 @@ class MailosaurCommands {
     return this.init().then((req: Request) => {
       const timeout = 120000;
       let pollCount = 0;
-      const startTime = Date.now();
+      const startTime = timer.now();
 
       const fn =
         (resolve: (value: unknown) => void, reject: (reason?: Error) => void) =>
@@ -1473,19 +1469,11 @@ class MailosaurCommands {
                   );
                 }
 
-                const delayPattern = (headers['x-ms-delay'] || '1000')
-                  .split(',')
-                  .map((x: string) => parseInt(x, 10));
-
-                const delay =
-                  pollCount >= delayPattern.length
-                    ? delayPattern[delayPattern.length - 1]
-                    : delayPattern[pollCount];
-
+                const delay = pollDelay(headers['x-ms-delay'], pollCount);
                 pollCount += 1;
 
                 // Stop if timeout will be exceeded
-                if (Date.now() - startTime + delay > timeout) {
+                if (timer.now() - startTime + delay > timeout) {
                   return reject(
                     new Error(
                       `An email preview was not generated in time. The email client may not be available, or the preview ID ` +
@@ -1494,7 +1482,7 @@ class MailosaurCommands {
                   );
                 }
 
-                return setTimeout(fn(resolve, reject), delay);
+                return timer.sleep(delay, fn(resolve, reject));
               }
             );
         };
