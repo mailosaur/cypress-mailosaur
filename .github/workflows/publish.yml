@@ -35,14 +35,8 @@ jobs:
         run: npm ci && npm ci -C test
       - name: Build & test
         run: npm run test:ci
-      - name: Check an OIDC token is available
-        run: |
-          if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
-            echo "::error::This job cannot request an OIDC token, so npm trusted publishing cannot sign in. It needs the id-token: write permission."
-            exit 1
-          fi
       - name: Publish
-        run: npm publish --loglevel verbose
+        run: npm publish
       - name: Send notifications
         if: ${{ always() }}
         uses: ./.github/actions/notify
